@@ -1,6 +1,5 @@
 """商品草稿、审核和公开查询。"""
 
-import json
 import re
 import warnings
 from dataclasses import dataclass
@@ -8,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
-from database import now_text, write_transaction
+from database import now_text, record_log, write_transaction
 
 
 DRAFT = "草稿"
@@ -18,6 +17,7 @@ OFF_SHELF = "已下架"
 CATEGORIES = ("教材书籍", "电子产品", "生活用品", "文体用品", "其他")
 CONDITIONS = ("全新", "九成新", "八成新", "其他")
 PUBLIC_STATES = (PUBLISHED, "已预约", "交易中", "已完成")
+PRODUCT_STATES = (DRAFT, PENDING, *PUBLIC_STATES, OFF_SHELF)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 # PNG 文件的固定开头和结尾标记，用来检查图片的基本格式。
 PNG_HEADER = b"\x89PNG\r\n\x1a\n"
@@ -219,6 +219,51 @@ class ProductService:
         )
         return [Product(**dict(row)) for row in rows]
 
+    def list_for_admin(self, actor_id):
+        """列出可以复查或处理违规的商品。"""
+        self._get_user(actor_id, "ADMIN")
+        rows = self.connection.execute(
+            "SELECT * FROM products WHERE status <> ? ORDER BY product_id DESC", (DRAFT,)
+        )
+        return [Product(**dict(row)) for row in rows]
+
+    def details(self, product_id, actor_id=None):
+        """读取公开商品或有权限查看的本人商品，并附带图片路径。"""
+        row = self.connection.execute(
+            """SELECT p.*, u.nickname AS seller_nickname FROM products p
+               JOIN users u ON u.user_id = p.seller_id WHERE p.product_id = ?""",
+            (product_id,),
+        ).fetchone()
+        if row is None:
+            raise ProductError("商品不存在或不可查看")
+
+        public = bool(row["public_visible"]) and row["status"] in PUBLIC_STATES
+        own = actor_id is not None and row["seller_id"] == actor_id
+        admin = False
+        if actor_id is not None:
+            actor = self.connection.execute(
+                "SELECT role FROM users WHERE user_id = ?", (actor_id,)
+            ).fetchone()
+            admin = actor is not None and actor["role"] == "ADMIN"
+        can_manage = own or (admin and row["status"] != DRAFT)
+        if not (public or can_manage):
+            raise ProductError("商品不存在或不可查看")
+
+        fields = (
+            "product_id", "title", "description", "category", "price_cents", "condition",
+            "location", "status", "version", "published_at", "seller_nickname",
+        )
+        result = {field: row[field] for field in fields}
+        if can_manage:
+            result["review_reason"] = row["review_reason"]
+            result["violation_flag"] = row["violation_flag"]
+        images = self.connection.execute(
+            "SELECT file_path FROM product_images WHERE product_id = ? ORDER BY sort_order",
+            (product_id,),
+        )
+        result["images"] = [self.image_dir / image["file_path"] for image in images]
+        return result
+
     def search_public(
         self, keyword="", category="", minimum="", maximum="", status="", order="latest"
     ):
@@ -401,21 +446,18 @@ class ProductService:
     def _log_change(self, actor_id, action, before, after, reason=""):
         """将商品修改前后的主要字段和处理原因写入操作日志。"""
         def snapshot(product):
-            """把商品的主要字段转成 JSON 文本，供日志保存。"""
+            """摘取商品的主要字段，供日志保存。"""
             if product is None:
                 # 新建草稿时没有商品旧记录，日志的修改前字段为空。
                 return None
-            return json.dumps({
+            return {
                 "title": product.title,
                 "price_cents": product.price_cents,
                 "status": product.status,
                 "version": product.version,
-            }, ensure_ascii=False)
+            }
 
-        self.connection.execute(
-            """INSERT INTO operation_logs (
-                   actor_id, object_type, object_id, action, before_data, after_data, reason,
-                   created_at
-               ) VALUES (?, 'product', ?, ?, ?, ?, ?, ?)""",
-            (actor_id, after.product_id, action, snapshot(before), snapshot(after), reason, now_text()),
+        record_log(
+            self.connection, actor_id, "product", after.product_id, action,
+            before=snapshot(before), after=snapshot(after), reason=reason,
         )

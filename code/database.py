@@ -1,5 +1,6 @@
 """SQLite 数据库和写事务。"""
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -67,6 +68,49 @@ CREATE TABLE IF NOT EXISTS operation_logs (
     reason TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS reservations (
+    reservation_id INTEGER PRIMARY KEY,
+    product_id INTEGER NOT NULL REFERENCES products(product_id),
+    buyer_id INTEGER NOT NULL REFERENCES users(user_id),
+    seller_id INTEGER NOT NULL REFERENCES users(user_id),
+    status TEXT NOT NULL CHECK (status IN ('待卖家确认', '已确认', '已取消', '已完成', '已失效')),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    closed_by INTEGER REFERENCES users(user_id),
+    closed_at TEXT,
+    close_action TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    CHECK (buyer_id <> seller_id)
+);
+
+-- 只限制有效预约，保留同一商品的多个历史预约。
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_reservation
+ON reservations (product_id) WHERE status IN ('待卖家确认', '已确认');
+
+CREATE INDEX IF NOT EXISTS reservation_expiry ON reservations (status, expires_at);
+CREATE INDEX IF NOT EXISTS reservations_by_buyer ON reservations (buyer_id, reservation_id);
+CREATE INDEX IF NOT EXISTS reservations_by_seller ON reservations (seller_id, reservation_id);
+
+CREATE TABLE IF NOT EXISTS trades (
+    trade_id INTEGER PRIMARY KEY,
+    reservation_id INTEGER NOT NULL UNIQUE REFERENCES reservations(reservation_id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents BETWEEN 1 AND 999999),
+    status TEXT NOT NULL CHECK (status IN ('交易中', '已完成', '已取消', '已失效')),
+    confirmed_at TEXT NOT NULL,
+    completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS request_results (
+    request_id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(user_id),
+    product_id INTEGER NOT NULL,
+    payload_fingerprint TEXT NOT NULL,
+    message TEXT NOT NULL,
+    reservation_id INTEGER REFERENCES reservations(reservation_id)
+);
 """
 
 
@@ -107,3 +151,17 @@ def write_transaction(connection):
 def now_text():
     """用 UTC 时间保存业务时间，便于比较先后。"""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def record_log(connection, actor_id, object_type, object_id, action,
+               before=None, after=None, reason=""):
+    """在当前事务里记录一次业务操作，前后数据用 JSON 保存。"""
+    connection.execute(
+        """INSERT INTO operation_logs (
+               actor_id, object_type, object_id, action, before_data, after_data, reason,
+               created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (actor_id, object_type, object_id, action,
+         None if before is None else json.dumps(before, ensure_ascii=False),
+         None if after is None else json.dumps(after, ensure_ascii=False), reason, now_text()),
+    )

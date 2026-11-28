@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from math import ceil
 
-from database import now_text, write_transaction
+from database import now_text, record_log, write_transaction
 
 
 USER = "USER"
@@ -246,8 +246,4 @@ class AccountService:
 
     def _log_action(self, actor_id, target_id, action):
         """记录资料访问等操作需要审计的编号、动作和时间。"""
-        self.connection.execute(
-            """INSERT INTO operation_logs (actor_id, object_type, object_id, action, created_at)
-               VALUES (?, 'user', ?, ?, ?)""",
-            (actor_id, target_id, action, now_text()),
-        )
+        record_log(self.connection, actor_id, "user", target_id, action)
