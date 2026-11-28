@@ -1,0 +1,49 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Noto Sans CJK SC
+skinparam defaultFontSize 16
+skinparam backgroundColor white
+skinparam dpi 160
+title 校园二手交易系统——组件图（结构性图）
+top to bottom direction
+actor "访客 / 普通用户 / 管理员" as U
+component "浏览器界面\n表单、列表、详情" as UI
+package "单个应用程序" as App {
+ package "业务模块" as Biz {
+  component "用户与权限\n注册、登录、资料、校验" as Auth
+  component "审核与违规处理\n审核、违规、追加说明" as Admin
+  component "预约与交易\n预约、确认、终止、完成" as Trade
+  component "商品管理\n草稿、修改、查询、下架" as Product
+  component "统计\n角色、分类、时间筛选" as Stats
+  component "日志\n记录操作、查询历史" as Log
+ }
+ component "定时检查\n每分钟及启动时检查" as Timer
+ component "数据访问层\n同一连接、同一事务" as Store
+}
+database "SQLite数据库\n用户、商品、预约、交易等" as DB
+folder "本地图片目录\n校验后的JPG/PNG" as Files
+U --> UI
+UI --> Biz : 根据入口调用相应模块
+Admin --> Product : 审核、违规标记
+Admin --> Trade : 未完成记录失效
+Trade --> Product : 同步商品状态
+Auth --> Log : 查看个人资料
+Admin --> Log
+Product --> Log
+Trade --> Log
+Timer --> Trade : 超时失效
+Biz --> Store : 各模块统一读写数据
+Store --> DB
+Product --> Files
+note left of Biz
+各业务操作都检查登录、
+角色、记录归属和当前状态。
+统计只读，不修改业务状态。
+end note
+note bottom of Store
+商品、预约、交易、日志及请求结果
+在业务事务中整体保存，成功提交后返回。
+模块均在同一程序内，不独立部署。
+end note
+@enduml

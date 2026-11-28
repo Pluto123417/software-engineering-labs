@@ -1,0 +1,54 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Noto Sans CJK SC
+skinparam defaultFontSize 16
+skinparam backgroundColor white
+skinparam dpi 160
+title 校园二手交易系统——预约时序图（交互性图）
+actor "买家" as Buyer
+boundary 商品详情页 as UI
+control 预约与交易模块 as Service
+control 用户与权限模块 as Auth
+database SQLite as DB
+Buyer -> UI : 点击预约（同次重试沿用请求编号）
+UI -> Service : 商品编号、页面版本、请求编号、留言
+Service -> Auth : 检查登录身份
+Auth --> Service : 检查结果
+alt 身份不合法
+  Service --> UI : 拒绝并提示原因
+else 通过基本校验
+  Service -> DB : BEGIN IMMEDIATE（开始写事务）
+  Service -> DB : 查询请求编号及已保存结果
+  alt 同编号、同用户、同内容已经处理
+    DB --> Service : 原始结果及预约编号
+    Service -> DB : 结束事务，不新增记录
+    Service --> UI : 返回首次结果（详情另查当前状态）
+  else 同编号对应不同用户或内容
+    Service -> DB : ROLLBACK
+    Service --> UI : 编号不匹配，拒绝且不泄露原结果
+  else 新请求
+    Service -> DB : 检查并处理目标商品已到期预约\n读取商品、版本、手机号、有效预约
+    alt 自购、联系方式无效、旧页面或不可预约
+      Service -> DB : 保存本次业务失败结果并COMMIT
+      Service --> UI : 返回明确失败，提示刷新或重新发起
+    else 最新且允许预约
+      Service -> DB : 新增预约及快照；商品改已预约、版本+1
+      Service -> DB : 写入日志和请求成功结果
+      alt 保存成功
+        Service -> DB : COMMIT
+        Service --> UI : 预约成功、预约编号
+      else 保存失败
+        Service -> DB : ROLLBACK（所有关联修改撤销）
+        Service --> UI : 系统未完成保存，可沿用原编号重试
+      end
+    end
+  end
+end
+UI --> Buyer : 显示结果，提供我的预约入口
+note over Service,DB
+数据库写事务串行化；同时以唯一约束保证
+同商品最多一条有效预约、请求编号唯一。
+服务端保存成功但响应丢失时，重试读取原结果。
+end note
+@enduml
