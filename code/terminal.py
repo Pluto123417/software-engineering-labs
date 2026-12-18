@@ -16,8 +16,9 @@ def yuan(cents):
     """把整数分显示为两位小数的元。"""
     if cents is None:
         return "未填写"
-    whole, remainder = divmod(cents, 100)
-    return f"{whole}.{remainder:02d} 元"
+    sign = "-" if cents < 0 else ""
+    whole, remainder = divmod(abs(cents), 100)
+    return f"{sign}{whole}.{remainder:02d} 元"
 
 
 def confirm(prompt):

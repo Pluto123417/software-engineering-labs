@@ -59,7 +59,7 @@ def show_saved_result(database_path, image_dir, product_id, reservation_id, buye
 
 def main():
     """在独立临时库里运行演示。"""
-    input_image = Path(__file__).resolve().parent.parent / "UML" / "UML类图.png"
+    input_image = Path(__file__).resolve().parent / "assets" / "demo_book.png"
     with TemporaryDirectory() as directory:
         root = Path(directory)
         database_path = root / "market.db"

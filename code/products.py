@@ -292,7 +292,7 @@ class ProductService:
         if keyword:
             # 标题和描述有一项包含关键词即可命中，这两个条件用 OR 连接。
             clauses.append(
-                "(instr(lower(p.title), lower(?)) OR instr(lower(p.description), lower(?)))"
+                "(instr(casefold(p.title), casefold(?)) OR instr(casefold(p.description), casefold(?)))"
             )
             params.extend((keyword, keyword))
         for column, operator, value in (

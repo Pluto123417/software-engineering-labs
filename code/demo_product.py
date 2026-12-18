@@ -30,8 +30,8 @@ def show_product(product):
 
 def main():
     """运行草稿、送审、审核和重新打开数据库的过程。"""
-    # 从脚本位置回到项目根目录，取 UML 图片作为商品图片的测试样本。
-    image_file = Path(__file__).resolve().parent.parent / "UML" / "UML类图.png"
+    # 使用随项目附带的示例图片，不依赖实验三的 UML 文件。
+    image_file = Path(__file__).resolve().parent / "assets" / "demo_book.png"
     # 演示把数据库和图片放到临时目录，退出 with 时会自动清理。
     with TemporaryDirectory() as directory:
         root = Path(directory)

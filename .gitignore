@@ -1,7 +1,7 @@
 __pycache__/
-*.py[cod]
+.pytest_cache/
+.hypothesis/
+.coverage
+.venv/
+code/data/
 *.db
-*.db-journal
-*.db-shm
-*.db-wal
-data/

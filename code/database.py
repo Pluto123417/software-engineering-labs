@@ -122,6 +122,8 @@ def connect(database_path):
     connection.row_factory = sqlite3.Row
     # 外键检查需要在每次打开连接时开启。
     connection.execute("PRAGMA foreign_keys = ON")
+    # SQLite 自带的 lower 只处理 ASCII 字母，商品搜索用 Unicode casefold。
+    connection.create_function("casefold", 1, str.casefold, deterministic=True)
     return connection
 
 
